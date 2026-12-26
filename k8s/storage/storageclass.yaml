@@ -1,0 +1,22 @@
+# Azure Files (SMB) volumes on the existing app storage account, mounted with the kubelet managed identity (no account keys).
+# Use with: storageClassName: ${STORAGE_CLASS_NAME}
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ${STORAGE_CLASS_NAME}
+provisioner: file.csi.azure.com
+parameters:
+  resourceGroup: ${STORAGE_RESOURCE_GROUP}
+  storageAccount: ${STORAGE_ACCOUNT}
+  skuName: Standard_LRS
+  mountWithManagedIdentity: "true"
+reclaimPolicy: Retain
+allowVolumeExpansion: true
+volumeBindingMode: Immediate
+mountOptions:
+  - dir_mode=0777
+  - file_mode=0777
+  - mfsymlinks
+  - cache=strict
+  - actimeo=30
+  - nosharesock

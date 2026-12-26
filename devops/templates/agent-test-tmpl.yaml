@@ -1,0 +1,59 @@
+parameters:
+  - name: "environment"
+    type: string
+
+stages:
+  - stage: AgentTest
+    displayName: "Agent Test"
+    variables:
+      - template: ../../config/${{ parameters.environment }}/env.yaml
+    jobs:
+      - job: AgentTest
+        displayName: Test Agent
+        pool:
+          name: ${{ variables.AGENT_POOL }}
+        steps:
+          - task: CmdLine@2
+            displayName: Show environment
+            inputs:
+              script: |
+                env | sort
+                cat /etc/issue
+                pwd
+                ls -lFa ${HOME}
+          - task: AzureCLI@2
+            displayName: "Test az cli with service connection"
+            inputs:
+              azureSubscription: ${{ variables.SERVICE_CONNECTION }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az group show -n $(RESOURCE_GROUP)
+                az resource list -g $(RESOURCE_GROUP) -o table
+          - task: AzureCLI@2
+            displayName: "Test access to KV with service connection"
+            inputs:
+              azureSubscription: ${{ variables.SERVICE_CONNECTION }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az keyvault secret show  -n $(SSH_SECRET) --vault-name $(KV_NAME)
+          - task: AzureCLI@2
+            displayName: "Test access to ACR with service connection"
+            inputs:
+              azureSubscription: ${{ variables.SERVICE_CONNECTION }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                [ -z $(az resource list -g $(RESOURCE_GROUP) --resource-type 'Microsoft.ContainerRegistry/registries' -o tsv) ] || \
+                az acr show -n $(ACR_NAME) -g $(RESOURCE_GROUP)
+          - task: AzureCLI@2
+            displayName: "Test AKS with service connection"
+            inputs:
+              azureSubscription: ${{ variables.SERVICE_CONNECTION }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az aks get-credentials -n $(CLUSTER_NAME) \
+                  -g $(RESOURCE_GROUP) -a
+                kubectl get ns

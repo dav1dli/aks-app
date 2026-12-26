@@ -1,0 +1,120 @@
+parameters:
+  - name: "environment"
+    type: string
+
+stages:
+  - stage: Infra_Create_${{ parameters.environment }}
+    displayName: Create infrastructure resources in ${{ parameters.environment }}
+    variables:
+      - template: ../../config/${{ parameters.environment }}/env.yaml
+    jobs:
+      - job: CreateInfra
+        displayName: create cloud resources in ${{ parameters.environment }}
+        pool:
+          name: ${{ variables.AGENT_POOL }}
+        steps:
+          - task: AzureCLI@2
+            displayName: Get AKS SSH public key from Key Vault
+            inputs:
+              azureSubscription: ${{ variables.SERVICE_CONNECTION }}
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                # Path matches the default of the ssh_public_key Terraform variable
+                PUB_KEY_FILE="${HOME}/.ssh/aks-tf-ssh-key.pub"
+                mkdir -p "$(dirname "${PUB_KEY_FILE}")"
+                az keyvault secret show \
+                  --vault-name ${{ variables.KV_NAME }} \
+                  --name ${{ variables.SSH_SECRET }} \
+                  --query value -o tsv \
+                  | jq -er '.keyinfo.publicKey' \
+                  | base64 -d > "${PUB_KEY_FILE}"
+                chmod 644 "${PUB_KEY_FILE}"
+                ssh-keygen -l -f "${PUB_KEY_FILE}"
+          - task: TerraformCLI@0
+            displayName: "Terraform init"
+            inputs:
+              backendType: azurerm
+              backendServiceArm: ${{ variables.SERVICE_CONNECTION }}
+              command: 'init'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+              commandOptions: >-
+                -var-file=../config/${{ parameters.environment }}/env.tfvars
+                -backend-config=../config/${{ parameters.environment }}/backend.tfvars
+                -input=false
+              allowTelemetryCollection: false
+          - task: TerraformCLI@0
+            displayName: "Run terraform validate"
+            inputs:
+              command: validate
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+              allowTelemetryCollection: false
+          - task: TerraformCLI@0
+            displayName: "Terraform plan"
+            inputs:
+              environmentServiceName: ${{ variables.SERVICE_CONNECTION }}
+              command: 'plan'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+              commandOptions: >-
+                -var-file=../config/${{ parameters.environment }}/env.tfvars
+                -out=$(System.DefaultWorkingDirectory)/terraform/terraform.tfplan
+                -detailed-exitcode
+              allowTelemetryCollection: false
+          - task: TerraformCLI@0
+            displayName: "Terraform apply"
+            inputs:
+              environmentServiceName: ${{ variables.SERVICE_CONNECTION }}
+              command: 'apply'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform'
+              commandOptions: >-
+                -auto-approve
+                -input=false
+                $(System.DefaultWorkingDirectory)/terraform/terraform.tfplan
+            condition: and(succeeded(), eq(variables['TERRAFORM_PLAN_HAS_CHANGES'], 'true'))
+      - job: CreatePlatform
+        displayName: create in-cluster platform resources in ${{ parameters.environment }}
+        dependsOn: CreateInfra
+        condition: succeeded()
+        pool:
+          name: ${{ variables.AGENT_POOL }}
+        steps:
+          - task: TerraformCLI@0
+            displayName: "Terraform init (platform)"
+            inputs:
+              backendType: azurerm
+              backendServiceArm: ${{ variables.SERVICE_CONNECTION }}
+              command: 'init'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/platform'
+              commandOptions: >-
+                -backend-config=../../config/${{ parameters.environment }}/backend-platform.tfvars
+                -input=false
+              allowTelemetryCollection: false
+          - task: TerraformCLI@0
+            displayName: "Run terraform validate (platform)"
+            inputs:
+              command: validate
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/platform'
+              allowTelemetryCollection: false
+          - task: TerraformCLI@0
+            displayName: "Terraform plan (platform)"
+            inputs:
+              environmentServiceName: ${{ variables.SERVICE_CONNECTION }}
+              command: 'plan'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/platform'
+              commandOptions: >-
+                -var-file=../../config/${{ parameters.environment }}/env.tfvars
+                -out=$(System.DefaultWorkingDirectory)/terraform/platform/terraform.tfplan
+                -detailed-exitcode
+              allowTelemetryCollection: false
+          - task: TerraformCLI@0
+            displayName: "Terraform apply (platform)"
+            inputs:
+              environmentServiceName: ${{ variables.SERVICE_CONNECTION }}
+              command: 'apply'
+              workingDirectory: '$(System.DefaultWorkingDirectory)/terraform/platform'
+              commandOptions: >-
+                -auto-approve
+                -input=false
+                $(System.DefaultWorkingDirectory)/terraform/platform/terraform.tfplan
+            condition: and(succeeded(), eq(variables['TERRAFORM_PLAN_HAS_CHANGES'], 'true'))

@@ -1,0 +1,28 @@
+trigger: none
+resources:
+- repo: self
+parameters:
+- name: env
+  displayName: Environment to manage
+  type: string
+  default: poc
+  values:
+  - poc
+  - all
+
+stages:
+  - stage: Init
+    displayName: Init the invironment
+    jobs:
+    - job: Build
+      displayName: Build
+      pool:
+        name: MDP-EUR-WW-POC-DL
+      steps:
+      - bash: |
+          echo "Environment: ${{ parameters.env }}"
+        displayName: Print var value
+  - ${{ if in(parameters.env, 'poc', 'all') }}:
+    - template: templates/agent-test-tmpl.yaml
+      parameters:
+        environment: poc

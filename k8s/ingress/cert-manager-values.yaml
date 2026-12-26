@@ -1,0 +1,22 @@
+crds:
+  enabled: true
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  enableGatewayAPI: true
+
+# Run all cert-manager components on the system node pool (tainted CriticalAddonsOnly)
+nodeSelector: &systemNodeSelector
+  kubernetes.azure.com/mode: system
+tolerations: &systemTolerations
+  - key: CriticalAddonsOnly
+    operator: Exists
+webhook:
+  nodeSelector: *systemNodeSelector
+  tolerations: *systemTolerations
+cainjector:
+  nodeSelector: *systemNodeSelector
+  tolerations: *systemTolerations
+startupapicheck:
+  nodeSelector: *systemNodeSelector
+  tolerations: *systemTolerations
