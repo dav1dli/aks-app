@@ -10,18 +10,9 @@ parameters:
   - poc
   - all
 
+# One stage with a single job per environment: the job loads the environment's variables
+# and runs everything on one agent from that environment's pool.
 stages:
-  - stage: Init
-    displayName: Init the invironment
-    jobs:
-    - job: Build
-      displayName: Build
-      pool:
-        name: MDP-EUR-WW-POC-DL
-      steps:
-      - bash: |
-          echo "Environment: ${{ parameters.env }}"
-        displayName: Print var value
   - ${{ if in(parameters.env, 'poc', 'all') }}:
     - template: templates/agent-test-tmpl.yaml
       parameters:

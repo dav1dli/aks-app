@@ -3,16 +3,20 @@ parameters:
     type: string
 
 stages:
-  - stage: AgentTest
-    displayName: "Agent Test"
+  - stage: AgentTest_${{ parameters.environment }}
+    displayName: Agent test in ${{ parameters.environment }}
+    # Loaded at stage scope so ${{ variables.* }} (pool, service connection) resolve at compile time
     variables:
       - template: ../../config/${{ parameters.environment }}/env.yaml
     jobs:
       - job: AgentTest
-        displayName: Test Agent
+        displayName: Test agent in ${{ parameters.environment }}
         pool:
           name: ${{ variables.AGENT_POOL }}
         steps:
+          - bash: |
+              echo "Environment: ${{ parameters.environment }}"
+            displayName: Print environment
           - task: CmdLine@2
             displayName: Show environment
             inputs:
@@ -37,7 +41,9 @@ stages:
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
-                az keyvault secret show  -n $(SSH_SECRET) --vault-name $(KV_NAME)
+                # Metadata only: the secret value (SSH private key) must not end up in the log
+                az keyvault secret show -n $(SSH_SECRET) --vault-name $(KV_NAME) \
+                  --query "{name:name, enabled:attributes.enabled, updated:attributes.updated, contentType:contentType}" -o json
           - task: AzureCLI@2
             displayName: "Test access to ACR with service connection"
             inputs:
@@ -45,8 +51,10 @@ stages:
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
-                [ -z $(az resource list -g $(RESOURCE_GROUP) --resource-type 'Microsoft.ContainerRegistry/registries' -o tsv) ] || \
-                az acr show -n $(ACR_NAME) -g $(RESOURCE_GROUP)
+                ACR_LOGIN_SERVER="$(ACR_NAME)"
+                if [ -n "$(az resource list -g $(RESOURCE_GROUP) --resource-type 'Microsoft.ContainerRegistry/registries' --query '[].name' -o tsv)" ]; then
+                  az acr show -n "${ACR_LOGIN_SERVER%%.*}" -g $(RESOURCE_GROUP) --query "{name:name, loginServer:loginServer, sku:sku.name}" -o json
+                fi
           - task: AzureCLI@2
             displayName: "Test AKS with service connection"
             inputs:
@@ -54,6 +62,6 @@ stages:
               scriptType: bash
               scriptLocation: inlineScript
               inlineScript: |
-                az aks get-credentials -n $(CLUSTER_NAME) \
+                az aks get-credentials -n $(AKS_NAME) \
                   -g $(RESOURCE_GROUP) -a
                 kubectl get ns
