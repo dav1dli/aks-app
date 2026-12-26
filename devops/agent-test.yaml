@@ -1,6 +1,4 @@
 trigger: none
-resources:
-- repo: self
 parameters:
 - name: env
   displayName: Environment to manage
